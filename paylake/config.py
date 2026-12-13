@@ -102,7 +102,7 @@ class Settings:
             # added by ingestion batching under light load.
             ingest_poll_timeout_s=float(_env("INGEST_POLL_TIMEOUT_SECONDS", "0.2")),
             transform_batch_size=int(_env("TRANSFORM_BATCH_SIZE", "5000")),
-            transform_interval_s=float(_env("TRANSFORM_INTERVAL_SECONDS", "0.25")),
+            transform_interval_s=float(_env("TRANSFORM_INTERVAL_SECONDS", "0.2")),
             quarantine_max_attempts=int(_env("QUARANTINE_MAX_ATTEMPTS", "20")),
             max_retries=int(_env("MAX_RETRIES", "5")),
             freshness_warn_s=float(_env("FRESHNESS_SLA_WARN_SECONDS", "30")),

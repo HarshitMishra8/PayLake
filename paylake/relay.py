@@ -119,7 +119,7 @@ class OutboxRelay:
             if time.monotonic() - last_report >= 10:
                 log.info("relay progress", extra={"published_total": self.published_total})
                 last_report = time.monotonic()
-            if n < self.s.relay_batch_size:
+            if n == 0:  # sleep only when idle; under load, publish batch after batch
                 time.sleep(self.s.relay_poll_interval_s)
         self.producer.flush(10)
         log.info("relay stopped", extra={"published_total": self.published_total})

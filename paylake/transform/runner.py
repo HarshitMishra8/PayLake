@@ -445,6 +445,8 @@ class Transformer:
             if time.monotonic() - last_report >= 10:
                 log.info("transformer progress", extra=totals)
                 last_report = time.monotonic()
-            if stats.events_in < self.s.transform_batch_size:
+            # Adaptive micro-batching: while there is work, run back to back (the batch grows with
+            # load, up to transform_batch_size); sleep only after a run that found nothing.
+            if not stats.events_in:
                 time.sleep(self.s.transform_interval_s)
         log.info("transformer stopped", extra=totals)
