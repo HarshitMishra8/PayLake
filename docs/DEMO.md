@@ -1,5 +1,8 @@
 # Walkthrough script (about 8 minutes)
 
+An automated, narrated version of steps 1-6 is [`scripts/demo.sh`](../scripts/demo.sh); its recording
+is [`demo.cast`](demo.cast) / [`demo.gif`](demo.gif).
+
 A sequence of commands for a live demo or a screen recording. Each step says what to point out.
 Prerequisites: Docker (Compose v2), `uv`, ports 5433, 5434 and 9092 free.
 

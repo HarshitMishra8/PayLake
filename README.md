@@ -91,7 +91,18 @@ make reset       # stop and delete all data
 ```
 
 Without `make`: `cp .env.example .env && docker compose up -d --build --wait`.
-A step-by-step demo script with talking points is in [docs/DEMO.md](docs/DEMO.md).
+
+### Recorded walkthrough
+A real recording of [`scripts/demo.sh`](scripts/demo.sh) against a fresh stack (2.5 minutes, shown at
+1.5× speed): live traffic, gold queries, `SIGKILL` of the transformer (the freshness SLA goes
+**WARN**, then back to OK 6 s after restart), poison messages to the DLQ, a full outbox replay that
+changes nothing, and gold reconciling with the source.
+
+![PayLake walkthrough](docs/demo.gif)
+
+Play the original in a terminal with `asciinema play docs/demo.cast`, or re-record it with
+`asciinema rec -c scripts/demo.sh docs/demo.cast`. A manual version with talking points is in
+[docs/DEMO.md](docs/DEMO.md).
 
 ## How it works
 
@@ -347,6 +358,7 @@ paylake/
 sql/source/  sql/warehouse/                        numbered, checksummed migrations
 contracts/                                         JSON Schema + TrueLedger / WhyDrop contracts
 scripts/benchmark.py  benchmarks/results/          reproducible benchmark + committed results
+scripts/demo.sh  docs/demo.cast  docs/demo.gif     automated walkthrough + its recording
 tests/unit/  tests/integration/
 docs/SPEC.md  docs/DEMO.md
 ```
