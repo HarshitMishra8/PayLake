@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HarshitMishra8/PayLake/contracts/payment-events.v1.schema.json",
+  "title": "TrueLedger -> PayLake event envelope, schema_version 1",
+  "description": "Value of every message on trueledger.payments.v1 and trueledger.merchants.v1. Key = aggregate_id (UTF-8). Money is integer minor units. See contracts/TRUELEDGER_CONTRACT.md.",
+  "type": "object",
+  "required": ["event_id", "event_type", "schema_version", "source", "aggregate_type", "aggregate_id",
+               "aggregate_version", "occurred_at", "payload"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid", "description": "Globally unique; consumers deduplicate on it."},
+    "event_type": {"enum": ["payment.created", "payment.succeeded", "payment.failed", "payment.refunded",
+                            "merchant.registered"]},
+    "schema_version": {"const": 1},
+    "source": {"const": "trueledger"},
+    "aggregate_type": {"enum": ["payment", "merchant"]},
+    "aggregate_id": {"type": "string", "format": "uuid"},
+    "aggregate_version": {"type": "integer", "minimum": 1},
+    "occurred_at": {"type": "string", "format": "date-time", "description": "Source commit time."},
+    "published_at": {"type": "string", "format": "date-time", "description": "Set by the outbox relay."},
+    "payload": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"aggregate_type": {"const": "payment"}}},
+      "then": {"properties": {"payload": {"$ref": "#/$defs/payment"},
+                              "event_type": {"pattern": "^payment\\."}}}
+    },
+    {
+      "if": {"properties": {"aggregate_type": {"const": "merchant"}}},
+      "then": {"properties": {"payload": {"$ref": "#/$defs/merchant"},
+                              "event_type": {"pattern": "^merchant\\."}}}
+    }
+  ],
+  "$defs": {
+    "payment": {
+      "type": "object",
+      "required": ["payment_id", "merchant_id", "customer_id", "amount_minor", "refunded_minor", "currency",
+                   "payment_method", "status", "failure_code", "version", "created_at", "updated_at"],
+      "properties": {
+        "payment_id": {"type": "string", "format": "uuid"},
+        "merchant_id": {"type": "string", "format": "uuid"},
+        "customer_id": {"type": "string", "format": "uuid"},
+        "amount_minor": {"type": "integer", "minimum": 1, "description": "Integer minor units (paise, cents)."},
+        "refunded_minor": {"type": "integer", "minimum": 0},
+        "currency": {"enum": ["INR", "USD", "EUR", "GBP", "SGD", "AED"]},
+        "payment_method": {"enum": ["CARD", "UPI", "NETBANKING", "WALLET"]},
+        "status": {"enum": ["PENDING", "SUCCEEDED", "FAILED", "PARTIALLY_REFUNDED", "REFUNDED"]},
+        "failure_code": {"type": ["string", "null"], "description": "Non-null if and only if status = FAILED."},
+        "version": {"type": "integer", "minimum": 1},
+        "created_at": {"type": "string", "format": "date-time"},
+        "updated_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "merchant": {
+      "type": "object",
+      "required": ["merchant_id", "name", "category", "country", "version", "created_at"],
+      "properties": {
+        "merchant_id": {"type": "string", "format": "uuid"},
+        "name": {"type": "string", "minLength": 1},
+        "category": {"type": "string", "minLength": 1},
+        "country": {"type": "string", "pattern": "^[A-Z]{2}$"},
+        "version": {"type": "integer", "minimum": 1},
+        "created_at": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}
