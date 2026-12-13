@@ -1,0 +1,125 @@
+# PayLake local stack. `make up` (or `docker compose up -d --build` after creating .env) starts the
+# whole pipeline; `make demo` adds the synthetic TrueLedger load generator.
+name: paylake
+
+x-pipeline-service: &pipeline
+  build: .
+  image: paylake:local
+  restart: unless-stopped
+  environment:
+    SOURCE_DB_USER: ${SOURCE_DB_USER:?set in .env}
+    SOURCE_DB_PASSWORD: ${SOURCE_DB_PASSWORD:?set in .env}
+    SOURCE_DB_NAME: ${SOURCE_DB_NAME:?set in .env}
+    SOURCE_DB_HOST: source-db
+    SOURCE_DB_PORT: "5432"
+    WAREHOUSE_DB_USER: ${WAREHOUSE_DB_USER:?set in .env}
+    WAREHOUSE_DB_PASSWORD: ${WAREHOUSE_DB_PASSWORD:?set in .env}
+    WAREHOUSE_DB_NAME: ${WAREHOUSE_DB_NAME:?set in .env}
+    WAREHOUSE_DB_HOST: warehouse-db
+    WAREHOUSE_DB_PORT: "5432"
+    KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+    FRESHNESS_SLA_WARN_SECONDS: ${FRESHNESS_SLA_WARN_SECONDS:-30}
+    FRESHNESS_SLA_CRITICAL_SECONDS: ${FRESHNESS_SLA_CRITICAL_SECONDS:-120}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  depends_on:
+    source-db: { condition: service_healthy }
+    warehouse-db: { condition: service_healthy }
+    kafka: { condition: service_healthy }
+
+services:
+  # OLTP side: stands in for TrueLedger's database (payments + transactional outbox).
+  source-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${SOURCE_DB_USER:?set in .env}
+      POSTGRES_PASSWORD: ${SOURCE_DB_PASSWORD:?set in .env}
+      POSTGRES_DB: ${SOURCE_DB_NAME:?set in .env}
+    command: ["postgres", "-c", "max_connections=50", "-c", "shared_buffers=128MB"]
+    ports: ["${SOURCE_DB_PORT:-5433}:5432"]
+    volumes: [source-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # OLAP side: bronze / silver / gold / quarantine / ops schemas. Analysts connect here only.
+  warehouse-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${WAREHOUSE_DB_USER:?set in .env}
+      POSTGRES_PASSWORD: ${WAREHOUSE_DB_PASSWORD:?set in .env}
+      POSTGRES_DB: ${WAREHOUSE_DB_NAME:?set in .env}
+    command: ["postgres", "-c", "max_connections=50", "-c", "shared_buffers=256MB", "-c", "work_mem=16MB"]
+    ports: ["${WAREHOUSE_DB_PORT:-5434}:5432"]
+    volumes: [warehouse-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Single-node Kafka in KRaft mode (combined broker + controller): no ZooKeeper container.
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      CLUSTER_ID: paylake-local-kraft-01
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are created explicitly (partition count) by the pipeline, never by accident.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx512m
+    ports: ["${KAFKA_PORT:-9092}:9092"]
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      start_period: 15s
+      retries: 12
+
+  # Outbox relay: source-db outbox_events -> Kafka.
+  relay:
+    <<: *pipeline
+    command: ["relay"]
+
+  # Kafka -> bronze.raw_events (+ DLQ for undecodable messages).
+  ingestor:
+    <<: *pipeline
+    command: ["ingest"]
+
+  # bronze -> silver (Pandas validation) -> gold (SQL marts), incremental and atomic per batch.
+  transformer:
+    <<: *pipeline
+    command: ["transform"]
+
+  # Independent watchdog: freshness SLA + component heartbeats. A separate process so that it
+  # still reports when the transformer itself is down.
+  monitor:
+    <<: *pipeline
+    command: ["monitor"]
+
+  # Synthetic TrueLedger traffic. Not started by default: `make demo`.
+  generator:
+    <<: *pipeline
+    profiles: [demo]
+    restart: "no"
+    command: ["generate", "--rate", "${DEMO_RATE:-50}", "--duration", "${DEMO_DURATION:-0}", "--invalid-rate", "0.01"]
+
+volumes:
+  source-data:
+  warehouse-data:
+  kafka-data:
