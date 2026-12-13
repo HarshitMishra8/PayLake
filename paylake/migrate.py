@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from pathlib import Path
 
 from paylake.db import connect
 
 log = logging.getLogger(__name__)
 
-SQL_ROOT = Path(__file__).resolve().parent.parent / "sql"
+# Repo checkout: <repo>/sql. Installed package (Docker image): set PAYLAKE_SQL_ROOT.
+SQL_ROOT = Path(os.environ.get("PAYLAKE_SQL_ROOT", Path(__file__).resolve().parent.parent / "sql"))
 LOCK_KEY = 0x7061796C616B65  # "paylake"
 
 
