@@ -174,3 +174,15 @@ def test_dotenv_never_overrides_existing(monkeypatch, tmp_path):
                                                  (119, "WARN"), (120, "CRITICAL")])
 def test_sla_classification(value, expected):
     assert classify(value, warn=30, critical=120) == expected
+
+
+def test_static_group_membership_is_opt_in(monkeypatch):
+    for prefix in ("SOURCE_DB", "WAREHOUSE_DB"):
+        for k, v in (("USER", "u"), ("PASSWORD", "p"), ("NAME", "db")):
+            monkeypatch.setenv(f"{prefix}_{k}", v)
+    monkeypatch.delenv("KAFKA_GROUP_INSTANCE_ID", raising=False)
+    assert Settings.from_env().consumer_instance_id is None
+    monkeypatch.setenv("KAFKA_GROUP_INSTANCE_ID", "ingestor-1")
+    s = Settings.from_env()
+    assert s.consumer_instance_id == "ingestor-1"
+    assert s.consumer_session_timeout_ms == 10000

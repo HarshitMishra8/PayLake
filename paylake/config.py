@@ -53,6 +53,8 @@ class Settings:
     topic_prefix: str
     topic_partitions: int
     consumer_group: str
+    consumer_instance_id: str | None
+    consumer_session_timeout_ms: int
     relay_batch_size: int
     relay_poll_interval_s: float
     ingest_batch_size: int
@@ -95,6 +97,11 @@ class Settings:
             topic_prefix=_env("KAFKA_TOPIC_PREFIX", ""),
             topic_partitions=int(_env("KAFKA_TOPIC_PARTITIONS", "3")),
             consumer_group=_env("KAFKA_CONSUMER_GROUP", "paylake-bronze-ingestor"),
+            # Static group membership (KIP-345): a restarted consumer with the same instance id takes
+            # back its partitions at once instead of waiting for the old member's session to expire.
+            # Must be unique per running ingestor; unset = dynamic membership.
+            consumer_instance_id=os.environ.get("KAFKA_GROUP_INSTANCE_ID") or None,
+            consumer_session_timeout_ms=int(_env("KAFKA_SESSION_TIMEOUT_MS", "10000")),
             relay_batch_size=int(_env("RELAY_BATCH_SIZE", "500")),
             relay_poll_interval_s=float(_env("RELAY_POLL_INTERVAL_SECONDS", "0.1")),
             ingest_batch_size=int(_env("INGEST_BATCH_SIZE", "1000")),

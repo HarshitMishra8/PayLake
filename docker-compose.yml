@@ -6,7 +6,7 @@ x-pipeline-service: &pipeline
   build: .
   image: paylake:local
   restart: unless-stopped
-  environment:
+  environment: &pipeline-env
     SOURCE_DB_USER: ${SOURCE_DB_USER:?set in .env}
     SOURCE_DB_PASSWORD: ${SOURCE_DB_PASSWORD:?set in .env}
     SOURCE_DB_NAME: ${SOURCE_DB_NAME:?set in .env}
@@ -100,6 +100,9 @@ services:
   ingestor:
     <<: *pipeline
     command: ["ingest"]
+    environment:
+      <<: *pipeline-env
+      KAFKA_GROUP_INSTANCE_ID: ingestor-1   # static membership: fast partition recovery on restart
 
   # bronze -> silver (Pandas validation) -> gold (SQL marts), incremental and atomic per batch.
   transformer:

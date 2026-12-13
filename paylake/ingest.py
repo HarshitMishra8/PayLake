@@ -79,6 +79,12 @@ class BronzeIngestor:
             "auto.offset.reset": "earliest",      # a new group reads the full retained history
             "isolation.level": "read_committed",
             "partition.assignment.strategy": "cooperative-sticky",
+            # A SIGKILLed consumer never sends LeaveGroup, so the broker keeps its partitions until
+            # session.timeout.ms expires (librdkafka default 45 s: measured as a ~40 s ingestion
+            # stall after a restart). Static membership lets the restarted process reclaim them
+            # immediately; the shorter timeout bounds the stall when a member really dies.
+            "session.timeout.ms": settings.consumer_session_timeout_ms,
+            **({"group.instance.id": settings.consumer_instance_id} if settings.consumer_instance_id else {}),
         })
         self.dlq = Producer({"bootstrap.servers": settings.kafka_bootstrap,
                              "enable.idempotence": True, "acks": "all"})
@@ -89,7 +95,13 @@ class BronzeIngestor:
 
     def subscribe(self) -> None:
         if not self._subscribed:
-            self.consumer.subscribe(self.s.source_topics)
+            self.consumer.subscribe(
+                self.s.source_topics,
+                on_assign=lambda _c, parts: log.info(
+                    "partitions assigned", extra={"partitions": [f"{p.topic}[{p.partition}]" for p in parts]}),
+                on_revoke=lambda _c, parts: log.info(
+                    "partitions revoked", extra={"partitions": [f"{p.topic}[{p.partition}]" for p in parts]}),
+            )
             self._subscribed = True
 
     # ------------------------------------------------------------------ one batch
