@@ -26,7 +26,7 @@ logs:  ## Follow pipeline logs
 	$(COMPOSE) logs -f relay ingestor transformer monitor
 
 status: env  ## Freshness, SLA and processing statistics
-	uv run paylake status
+	uv run python -m paylake.cli status
 
 infra: env  ## Start only Postgres x2 + Kafka (for integration tests)
 	$(COMPOSE) up -d --wait source-db warehouse-db kafka
@@ -42,5 +42,5 @@ test-integration: infra  ## Integration tests against real Postgres + Kafka
 
 test: lint test-unit test-integration  ## Everything CI runs
 
-bench: up  ## Reproducible benchmark; writes benchmarks/results/
-	uv run python scripts/benchmark.py
+bench: env  ## Benchmark on a FRESH stack (deletes volumes); writes benchmarks/results/
+	uv run python scripts/benchmark.py --fresh
