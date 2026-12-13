@@ -275,6 +275,8 @@ class Transformer:
             not r.empty for r in rejects) else pd.DataFrame()
         rejected_ids: set[int] = set()
         if not reject_df.empty:
+            reject_df = self._drop_known_rejects(stats, reject_df)
+        if not reject_df.empty:
             rejected_ids = set(reject_df["bronze_id"])
             payload_by_id = dict(zip(bronze["bronze_id"], bronze["payload"], strict=True))
             params = []
@@ -302,6 +304,21 @@ class Transformer:
                 "UPDATE quarantine.events SET resolved_at = clock_timestamp() WHERE bronze_id = ANY(%s)",
                 (resolved,))
             stats.events_recovered = len(resolved)
+
+    def _drop_known_rejects(self, stats: RunStats, rejects: pd.DataFrame) -> pd.DataFrame:
+        """A replayed invalid event (same event_id, new bronze_id) is a duplicate, not a new quarantine row."""
+        rejects = rejects.assign(_eid=[_text(v) for v in rejects["event_id"]]).sort_values("bronze_id")
+        known = {r["event_id"]: r["bronze_id"] for r in self.conn.execute(
+            "SELECT event_id, bronze_id FROM quarantine.events WHERE event_id = ANY(%s)",
+            ([e for e in rejects["_eid"].dropna().unique()],))}
+        has_id = rejects["_eid"].notna()
+        dup_of_stored = has_id & pd.Series(
+            [e in known and known[e] != b for e, b in zip(rejects["_eid"], rejects["bronze_id"], strict=True)],
+            index=rejects.index)
+        dup_in_batch = has_id & rejects.duplicated("_eid", keep="first")
+        dup = dup_of_stored | dup_in_batch
+        stats.events_duplicate += int(dup.sum())
+        return rejects[~dup].drop(columns="_eid")
 
     def _payments_into_silver(self, stats: RunStats, pay: pd.DataFrame, rejects: list[pd.DataFrame]) -> pd.DataFrame:
         conn = self.conn

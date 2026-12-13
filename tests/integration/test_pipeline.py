@@ -51,19 +51,24 @@ def test_incremental_gold_equals_full_rebuild(pipeline, generate, warehouse, set
 
 # --------------------------------------------------------------------------- idempotency / replay
 def test_outbox_replay_creates_no_duplicates(pipeline, generate, source, warehouse):
-    generate(80)
+    stats = generate(80, invalid_rate=0.1)
+    assert stats.injected
     pipeline.drain()
-    before = (gold_snapshot(warehouse),
-              warehouse.execute("SELECT count(*) AS n FROM silver.payment_events").fetchone()["n"])
+
+    def state():
+        return (gold_snapshot(warehouse),
+                warehouse.execute("SELECT count(*) AS n FROM silver.payment_events").fetchone()["n"],
+                warehouse.execute("SELECT count(*) AS n FROM quarantine.events").fetchone()["n"])
+
+    before = state()
 
     # Simulate a relay that crashed after producing but before marking rows published: everything is re-sent.
     with source.transaction():
         replayed = source.execute("UPDATE outbox_events SET published_at = NULL").rowcount
     runs = pipeline.drain()
 
-    after = (gold_snapshot(warehouse),
-             warehouse.execute("SELECT count(*) AS n FROM silver.payment_events").fetchone()["n"])
-    assert after == before
+    # Valid AND invalid events are recognised as duplicates: no new silver rows, no new quarantine rows.
+    assert state() == before
     assert sum(r.events_duplicate for r in runs) == replayed
     # Bronze keeps both deliveries (it is the raw record of what arrived).
     assert warehouse.execute("SELECT count(*) AS n FROM bronze.raw_events").fetchone()["n"] == 2 * replayed
