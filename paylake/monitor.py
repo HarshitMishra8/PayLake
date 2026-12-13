@@ -83,9 +83,12 @@ def evaluate(s: Settings, window_s: int = 300) -> FreshnessReport:
         warehouse = wh.execute(
             """SELECT (SELECT max(updated_at) FROM silver.payments) AS max_updated,
                       now() AS now,
-                      (SELECT count(*) FROM bronze.raw_events b, ops.watermarks w
-                        WHERE w.pipeline = 'bronze_to_gold'
-                          AND (b.ingest_xid, b.bronze_id) > (w.last_xid, w.last_bronze_id)) AS bronze_backlog""").fetchone()
+                      -- scalar subqueries (not a join) so the row comparison becomes an index condition
+                      (SELECT count(*) FROM bronze.raw_events b
+                        WHERE (b.ingest_xid, b.bronze_id) >
+                              ((SELECT last_xid FROM ops.watermarks WHERE pipeline = 'bronze_to_gold'),
+                               (SELECT last_bronze_id FROM ops.watermarks WHERE pipeline = 'bronze_to_gold'))
+                      ) AS bronze_backlog""").fetchone()
         beats = {r["component"]: r["age_s"] for r in wh.execute(
             "SELECT component, extract(epoch FROM now() - beat_at)::float AS age_s FROM ops.heartbeats")}
         lat = wh.execute(
